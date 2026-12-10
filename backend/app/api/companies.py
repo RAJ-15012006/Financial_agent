@@ -7,7 +7,8 @@ from app.core.rbac import PermissionCode
 from app.core.security import hash_password
 from app.models.identity import Role, RolePermission, User
 from app.models.parties import IntegrationConnection
-from app.schemas.common import CompanySettingsUpdate, TeamMemberCreateRequest
+from app.schemas.common import CompanySettingsUpdate, IntegrationConfigureRequest, TeamMemberCreateRequest
+from app.services.integrations import ExternalConnectorService
 from app.services.ledger import record_audit
 
 router = APIRouter(prefix="/api/companies", tags=["Company & RBAC"])
@@ -139,6 +140,54 @@ def list_integrations(
             "provider_name": r.provider_name,
             "mode": r.mode,
             "status": r.status,
+            "config_metadata": r.config_metadata,
         }
         for r in rows
     ]
+
+
+@router.post("/integrations/{integration_id}/configure")
+def configure_integration(
+    integration_id: str,
+    payload: IntegrationConfigureRequest,
+    ctx: AuthContext = Depends(require_permission(PermissionCode.COMPANY_MANAGE.value)),
+    db: Session = Depends(get_db),
+):
+    conn = db.get(IntegrationConnection, integration_id)
+    if not conn or conn.company_id != ctx.company.id:
+        raise HTTPException(status_code=404, detail="Integration not found")
+    if payload.mode not in ("sandbox", "live"):
+        raise HTTPException(status_code=400, detail="mode must be 'sandbox' or 'live'")
+
+    conn.mode = payload.mode
+    if payload.provider_name:
+        conn.provider_name = payload.provider_name
+    probe = ExternalConnectorService.probe_connector(conn.category, conn.provider_name, payload.mode)
+    conn.status = "live_configured" if probe["mode"] == "live" else "sandbox_active"
+    # Never store raw secrets in config_metadata
+    safe_meta = {k: v for k, v in payload.metadata.items() if not any(s in k.lower() for s in ("secret", "token", "password", "key"))}
+    conn.config_metadata = {**safe_meta, "last_probe": probe}
+
+    record_audit(
+        db,
+        company_id=ctx.company.id,
+        user_id=ctx.user.id,
+        action="integration.configured",
+        entity_type="integration_connection",
+        entity_id=conn.id,
+        details={"category": conn.category, "mode": conn.mode, "status": conn.status},
+    )
+    db.commit()
+    return {"id": conn.id, "mode": conn.mode, "status": conn.status, "probe": probe}
+
+
+@router.post("/integrations/{integration_id}/sync-test")
+def test_integration_connector(
+    integration_id: str,
+    ctx: AuthContext = Depends(require_permission(PermissionCode.COMPANY_VIEW.value)),
+    db: Session = Depends(get_db),
+):
+    conn = db.get(IntegrationConnection, integration_id)
+    if not conn or conn.company_id != ctx.company.id:
+        raise HTTPException(status_code=404, detail="Integration not found")
+    return ExternalConnectorService.probe_connector(conn.category, conn.provider_name, conn.mode)

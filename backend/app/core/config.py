@@ -26,12 +26,32 @@ class Settings(BaseSettings):
     # Optional external AI & integration keys (system runs in clearly labeled Sandbox Mode when unset)
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+    OPENAI_VISION_MODEL: str = "gpt-4o-mini"
+    GOOGLE_DOCAI_ENDPOINT: str = ""
+    GOOGLE_DOCAI_ACCESS_TOKEN: str = ""
 
-    EMAIL_PROVIDER_MODE: str = "sandbox"
-    WHATSAPP_PROVIDER_MODE: str = "sandbox"
+    EMAIL_PROVIDER_MODE: str = "sandbox"  # sandbox | live
+    SENDGRID_API_KEY: str = ""
+    EMAIL_FROM: str = "finance@ai-financeos.local"
+
+    WHATSAPP_PROVIDER_MODE: str = "sandbox"  # sandbox | live
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_API_VERSION: str = "v21.0"
+
     SMS_PROVIDER_MODE: str = "sandbox"
     BANKING_PROVIDER_MODE: str = "sandbox"
-    PAYMENT_GATEWAY_MODE: str = "sandbox"
+    AA_BASE_URL: str = ""
+    AA_API_KEY: str = ""
+
+    PAYMENT_GATEWAY_MODE: str = "sandbox"  # sandbox | live
+    RAZORPAYX_KEY_ID: str = ""
+    RAZORPAYX_KEY_SECRET: str = ""
+    RAZORPAYX_ACCOUNT_NUMBER: str = ""
+
+    ACCOUNTING_SYNC_MODE: str = "sandbox"
+    ZOHO_BOOKS_ORG_ID: str = ""
+    ZOHO_BOOKS_ACCESS_TOKEN: str = ""
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 

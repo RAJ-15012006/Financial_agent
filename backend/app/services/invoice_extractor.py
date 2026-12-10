@@ -1,3 +1,4 @@
+import base64
 import csv
 import hashlib
 import io
@@ -5,8 +6,10 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+import httpx
 import openpyxl
 from pypdf import PdfReader
+from app.core.config import get_settings
 
 
 def compute_file_hash(content: bytes) -> str:
@@ -35,6 +38,93 @@ def _parse_amount(raw: str | None) -> str:
         return "0.00"
 
 
+def _extract_image_with_openai_vision(content: bytes, filename: str) -> dict | None:
+    """
+    Uses OpenAI Vision (when OPENAI_API_KEY is configured) to extract structured
+    invoice fields from photo-captured or handwritten bills.
+    """
+    settings = get_settings()
+    if not settings.OPENAI_API_KEY:
+        return None
+    lower = filename.lower()
+    mime = "image/png" if lower.endswith(".png") else "image/jpeg"
+    b64 = base64.b64encode(content).decode("ascii")
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=settings.OPENAI_API_KEY)
+        resp = client.chat.completions.create(
+            model=settings.OPENAI_VISION_MODEL,
+            temperature=0.0,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Extract invoice fields from this photo or handwritten bill into strict JSON with keys: "
+                        "invoice_number, invoice_type ('sales' or 'purchase'), party_name, issue_date (YYYY-MM-DD), "
+                        "due_date (YYYY-MM-DD), subtotal_amount, tax_amount, total_amount, payment_terms, "
+                        "late_fee_clause_text, confidence (0..1)."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"Extract invoice fields from {filename}."},
+                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+                    ],
+                },
+            ],
+        )
+        parsed = json.loads(resp.choices[0].message.content or "{}")
+        today = date.today()
+        total = Decimal(_parse_amount(str(parsed.get("total_amount", "0"))))
+        tax = Decimal(_parse_amount(str(parsed.get("tax_amount", "0"))))
+        subtotal = Decimal(_parse_amount(str(parsed.get("subtotal_amount") or max(Decimal("0.00"), total - tax))))
+        return {
+            "invoice_number": parsed.get("invoice_number") or f"VIS-{abs(hash(filename)) % 9000 + 1000}",
+            "invoice_type": parsed.get("invoice_type", "sales") if parsed.get("invoice_type") in ("sales", "purchase") else "sales",
+            "party_name": parsed.get("party_name") or "Vision Extracted Party",
+            "issue_date": _parse_date(parsed.get("issue_date"), today),
+            "due_date": _parse_date(parsed.get("due_date"), today + timedelta(days=30)),
+            "subtotal_amount": f"{subtotal:.2f}",
+            "tax_amount": f"{tax:.2f}",
+            "total_amount": f"{total:.2f}",
+            "payment_terms": parsed.get("payment_terms") or "Net 30",
+            "late_fee_clause_text": parsed.get("late_fee_clause_text"),
+            "confidence": float(parsed.get("confidence", 0.90)),
+            "ocr_engine": "openai_vision_ocr",
+            "raw_preview": f"Extracted via {settings.OPENAI_VISION_MODEL} Vision OCR",
+        }
+    except Exception:
+        return None
+
+
+def _extract_with_google_docai(content: bytes, filename: str) -> dict | None:
+    """Optional Google Cloud Document AI Invoice Parser hook when configured."""
+    settings = get_settings()
+    if not settings.GOOGLE_DOCAI_ENDPOINT or not settings.GOOGLE_DOCAI_ACCESS_TOKEN:
+        return None
+    mime = "application/pdf" if filename.lower().endswith(".pdf") else "image/jpeg"
+    try:
+        resp = httpx.post(
+            settings.GOOGLE_DOCAI_ENDPOINT,
+            headers={"Authorization": f"Bearer {settings.GOOGLE_DOCAI_ACCESS_TOKEN}"},
+            json={"rawDocument": {"content": base64.b64encode(content).decode("ascii"), "mimeType": mime}},
+            timeout=20.0,
+        )
+        resp.raise_for_status()
+        doc = resp.json().get("document", {})
+        text = doc.get("text", "")
+        if text:
+            res = extract_invoice_from_text(text, filename)
+            res["ocr_engine"] = "google_document_ai"
+            return res
+    except Exception:
+        return None
+    return None
+
+
 def extract_invoice_from_text(text: str, filename: str) -> dict:
     inv_match = re.search(r"(?:Invoice\s*(?:No|Number|#)?[:\s]+)([A-Z0-9\-/]+)", text, re.IGNORECASE)
     party_match = re.search(r"(?:Bill\s*To|Customer|Vendor|Supplier|Party)[:\s]+([^\n\r]+)", text, re.IGNORECASE)
@@ -57,7 +147,6 @@ def extract_invoice_from_text(text: str, filename: str) -> dict:
     subtotal = max(Decimal("0.00"), total - tax)
 
     inv_type = "purchase" if re.search(r"\b(purchase|vendor|supplier bill)\b", text, re.IGNORECASE) else "sales"
-
     confidence = Decimal("0.92") if (inv_match and amt_match and party_match) else Decimal("0.74")
 
     return {
@@ -87,6 +176,9 @@ def extract_invoice_from_file(content: bytes, filename: str) -> dict:
                 return extract_invoice_from_text(text, filename)
         except Exception:
             pass
+        docai = _extract_with_google_docai(content, filename)
+        if docai:
+            return docai
         return extract_invoice_from_text("", filename)
 
     if lower.endswith(".csv"):
@@ -171,16 +263,40 @@ def extract_invoice_from_file(content: bytes, filename: str) -> dict:
         except Exception:
             pass
 
-    # Fallback for image / plain text uploads (requires human validation before financial posting)
+    # Photo-captured / handwritten bills (.png, .jpg, .jpeg, .webp)
+    if lower.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        vision_res = _extract_image_with_openai_vision(content, filename)
+        if vision_res:
+            return vision_res
+        docai_res = _extract_with_google_docai(content, filename)
+        if docai_res:
+            return docai_res
+        today = date.today()
+        return {
+            "invoice_number": f"IMG-{abs(hash(filename)) % 9000 + 1000}",
+            "invoice_type": "sales",
+            "party_name": "Photo/Handwritten Bill (Set OPENAI_API_KEY or GOOGLE_DOCAI_* for Vision OCR)",
+            "issue_date": today.isoformat(),
+            "due_date": (today + timedelta(days=30)).isoformat(),
+            "subtotal_amount": "0.00",
+            "tax_amount": "0.00",
+            "total_amount": "0.00",
+            "payment_terms": "Net 30",
+            "late_fee_clause_text": None,
+            "confidence": 0.60,
+            "ocr_engine": "image_ocr_sandbox_fallback",
+            "raw_preview": f"Image {filename} queued for human validation (Vision OCR credentials not set).",
+        }
+
     text = content.decode("utf-8", errors="ignore")
     if len(text.strip()) > 20 and lower.endswith((".txt", ".md")):
         return extract_invoice_from_text(text, filename)
 
     today = date.today()
     return {
-        "invoice_number": f"IMG-{abs(hash(filename)) % 9000 + 1000}",
+        "invoice_number": f"DOC-{abs(hash(filename)) % 9000 + 1000}",
         "invoice_type": "sales",
-        "party_name": "Scanned Document Party (Verify OCR)",
+        "party_name": "Uploaded Document Party (Verify OCR)",
         "issue_date": today.isoformat(),
         "due_date": (today + timedelta(days=30)).isoformat(),
         "subtotal_amount": "0.00",
@@ -189,6 +305,6 @@ def extract_invoice_from_file(content: bytes, filename: str) -> dict:
         "payment_terms": "Net 30",
         "late_fee_clause_text": None,
         "confidence": 0.65,
-        "ocr_engine": "image_ocr_sandbox_adapter",
-        "raw_preview": f"Image document {filename} queued for human validation.",
+        "ocr_engine": "image_ocr_sandbox_fallback",
+        "raw_preview": f"Document {filename} queued for human validation.",
     }

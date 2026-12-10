@@ -185,3 +185,17 @@ class ReminderScheduleCreate(BaseModel):
     trigger_offset_days: int
     channel: str = "email"
     require_approval: bool = True
+
+
+class MfaVerifyRequest(BaseModel):
+    otp_code: str = Field(min_length=6, max_length=8)
+
+
+class PaymentExecuteRequest(BaseModel):
+    otp_code: str | None = None
+
+
+class IntegrationConfigureRequest(BaseModel):
+    mode: str  # sandbox | live
+    provider_name: str | None = None
+    metadata: dict = {}

@@ -244,3 +244,65 @@ def test_all_18_agents_diagnostics_and_csv_bank_upload(client: TestClient):
     aging = client.get("/api/finance/reports/aging", headers=owner_headers)
     assert aging.status_code == 200
     assert "ar_aging" in aging.json()
+
+
+def test_2fa_totp_payout_stepup_connectors_and_image_ocr(client: TestClient):
+    from app.core.security import compute_totp_code
+
+    owner_headers = _login(client, "owner@bharatprecision.in")
+
+    # 1) Setup & Enable 2FA TOTP on Owner
+    setup = client.post("/api/auth/mfa/setup", headers=owner_headers)
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+    assert "otpauth://totp/" in setup.json()["otpauth_uri"]
+
+    valid_otp = compute_totp_code(secret)
+    enable = client.post("/api/auth/mfa/enable", json={"otp_code": valid_otp}, headers=owner_headers)
+    assert enable.status_code == 200
+    assert enable.json()["mfa_enabled"] is True
+
+    # 2) Stage & approve BILL-401 supplier payout
+    ap_rows = client.get("/api/finance/accounts-payable", headers=owner_headers).json()
+    bill_401 = next(b for b in ap_rows if b["invoice_number"] == "BILL-401")
+    prop = client.post("/api/payments/proposals", json={"invoice_id": bill_401["invoice_id"]}, headers=owner_headers)
+    assert prop.status_code == 201
+    batch_id = prop.json()["id"]
+    assert client.post(f"/api/payments/approvals/{batch_id}", headers=owner_headers).status_code == 200
+
+    # Executing without OTP must fail with 403
+    no_otp = client.post(f"/api/payments/execute/{batch_id}", headers=owner_headers)
+    assert no_otp.status_code == 403
+
+    # Executing with wrong OTP must fail with 403
+    bad_otp = client.post(f"/api/payments/execute/{batch_id}", json={"otp_code": "000000"}, headers=owner_headers)
+    assert bad_otp.status_code == 403
+
+    # Executing with valid TOTP succeeds
+    good_otp = client.post(
+        f"/api/payments/execute/{batch_id}",
+        json={"otp_code": compute_totp_code(secret)},
+        headers=owner_headers,
+    )
+    assert good_otp.status_code == 200
+    assert good_otp.json()["mfa_verified"] is True
+
+    # Disable MFA cleanly for test hygiene
+    assert client.post("/api/auth/mfa/disable", json={"otp_code": compute_totp_code(secret)}, headers=owner_headers).status_code == 200
+
+    # 3) Integration connectors probe & configure
+    conns = client.get("/api/companies/integrations", headers=owner_headers).json()
+    assert len(conns) >= 5
+    probe = client.post(f"/api/companies/integrations/{conns[0]['id']}/sync-test", headers=owner_headers)
+    assert probe.status_code == 200
+    assert probe.json()["reachable"] is True
+
+    # 4) Image / photo bill upload OCR fallback (still draft_extracted until validated)
+    img_up = client.post(
+        "/api/invoices/upload",
+        files={"file": ("handwritten_bill.jpg", b"\xff\xd8\xff\xe0fake-jpeg-bytes", "image/jpeg")},
+        headers=owner_headers,
+    )
+    assert img_up.status_code == 201
+    assert img_up.json()["validation_status"] == "draft_extracted"
+    assert img_up.json()["extracted"]["ocr_engine"] == "image_ocr_sandbox_fallback"

@@ -1,16 +1,17 @@
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, require_permission
 from app.core.database import get_db
 from app.core.rbac import PermissionCode
+from app.core.security import verify_totp_code
 from app.models.finance import ApprovalRequest, Payment, SupplierPaymentBatch
 from app.models.invoices import Invoice
 from app.models.parties import BankAccount, Supplier
-from app.schemas.common import PaymentProposalCreateRequest
+from app.schemas.common import PaymentExecuteRequest, PaymentProposalCreateRequest
 from app.services.integrations import PaymentGatewayAdapter
 from app.services.ledger import apply_verified_payment_to_invoice, d, record_audit
 
@@ -157,6 +158,8 @@ def approve_payment_proposal(
 @router.post("/execute/{batch_id}")
 def execute_approved_payment(
     batch_id: str,
+    payload: PaymentExecuteRequest | None = Body(default=None),
+    x_mfa_otp: str | None = Header(default=None),
     ctx: AuthContext = Depends(require_permission(PermissionCode.PAYMENTS_EXECUTE.value)),
     db: Session = Depends(get_db),
 ):
@@ -166,15 +169,25 @@ def execute_approved_payment(
     if batch.status != "approved_ready":
         raise HTTPException(status_code=400, detail="Payment batch must be approved before execution")
 
+    # 2FA / TOTP Step-Up Enforcement when user has MFA enabled
+    otp_code = (payload.otp_code if payload else None) or x_mfa_otp
+    if ctx.user.mfa_enabled:
+        if not otp_code:
+            raise HTTPException(status_code=403, detail="MFA step-up OTP required before executing payout")
+        if not ctx.user.totp_secret or not verify_totp_code(ctx.user.totp_secret, otp_code):
+            raise HTTPException(status_code=403, detail="Invalid MFA OTP code")
+
     gateway_res = PaymentGatewayAdapter.execute_authorized_payout(
         batch_reference=batch.batch_reference,
         beneficiary_name=batch.beneficiary_name,
         beneficiary_account_masked=batch.beneficiary_account_masked,
         amount=str(batch.amount),
         currency=batch.currency,
+        ifsc_or_iban=db.get(Supplier, batch.supplier_id).beneficiary_ifsc_iban if batch.supplier_id else None,
+        idempotency_key=f"batch-{batch.id}",
     )
 
-    batch.status = "executed_sandbox"
+    batch.status = "executed_live" if gateway_res["mode"] == "live" and not gateway_res["simulated"] else "executed_sandbox"
     batch.executed_by_user_id = ctx.user.id
     batch.provider_confirmation_ref = gateway_res["provider_confirmation_ref"]
 
@@ -188,9 +201,9 @@ def execute_approved_payment(
         amount=d(batch.amount),
         currency=batch.currency,
         payment_date=date.today(),
-        payment_method="bank_transfer_sandbox",
+        payment_method="razorpayx_payout" if not gateway_res["simulated"] else "bank_transfer_sandbox",
         reference_number=gateway_res["provider_confirmation_ref"],
-        status="settled_sandbox",
+        status="verified" if not gateway_res["simulated"] else "settled_sandbox",
         idempotency_key=f"batch-{batch.id}",
         verified_by_user_id=ctx.user.id,
         notes=gateway_res["notice"],
@@ -203,13 +216,13 @@ def execute_approved_payment(
         db,
         company_id=ctx.company.id,
         user_id=ctx.user.id,
-        action="payment.executed_sandbox",
+        action="payment.executed",
         entity_type="supplier_payment_batch",
         entity_id=batch.id,
-        details=gateway_res,
+        details={**gateway_res, "mfa_step_up_verified": bool(ctx.user.mfa_enabled)},
     )
     db.commit()
-    return {"id": batch.id, "status": batch.status, "gateway": gateway_res}
+    return {"id": batch.id, "status": batch.status, "mfa_verified": bool(ctx.user.mfa_enabled), "gateway": gateway_res}
 
 
 @router.get("/history")

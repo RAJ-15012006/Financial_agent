@@ -67,7 +67,8 @@ Overdue Invoice (INV-1005: ₹5,00,000)
 ## 4. Tech Stack & Safety Controls
 - **Backend**: Python 3.11, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, PostgreSQL / SQLite, Redis / Celery-ready tasks, Pytest.
 - **Frontend**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons.
-- **Financial Safety**: `Decimal`-only monetary arithmetic, append-only `ledger_entries`, maker-checker authorization for payouts and external reminders, strict tenant isolation (`company_id`), 8-role RBAC, and honest Sandbox Mode labels when external provider keys are unset.
+- **Financial Safety**: `Decimal`-only monetary arithmetic, append-only `ledger_entries`, maker-checker authorization for payouts and external reminders, RFC 6238 TOTP 2FA step-up verification for payout execution, strict tenant isolation (`company_id`), 8-role RBAC, and honest Sandbox Mode labels when external provider keys are unset.
+- **Live Integrations & Vision OCR**: Pluggable adapters for WhatsApp Business Cloud API, SendGrid Email, RazorpayX Payouts, RBI Account Aggregator, Zoho Books / Tally Sync, plus OpenAI Vision & Google Document AI OCR hooks for photo-captured/handwritten bills.
 - **CI/CD & Containers**: GitHub Actions (`.github/workflows/ci.yml`) + Docker Compose (`docker-compose.yml`).
 
 ---
@@ -89,7 +90,7 @@ npm run dev
 ```
 Open: `http://localhost:3000`
 
-### Run Automated Tests (All 8 Integration, RBAC & Agent Tests)
+### Run Automated Tests (All 9 Integration, RBAC, 2FA & Agent Tests)
 ```bash
 cd backend
 python3 -m pytest -v

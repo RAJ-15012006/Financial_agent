@@ -24,7 +24,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { apiFetch, AuthUser } from "@/lib/api";
+import { apiFetch, AuthUser, getStoredToken, setAuthSession } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { Badge, Button, Card, Modal, SectionHeader, StatCard } from "./ui/Primitives";
 
@@ -600,6 +600,12 @@ export function ApprovalsAndGovernanceView({
   const [integrations, setIntegrations] = useState<any[]>([]);
   const [companyInfo, setCompanyInfo] = useState<any>(null);
   const [memberOpen, setMemberOpen] = useState(false);
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauth_uri: string } | null>(null);
+  const [mfaOtp, setMfaOtp] = useState("");
+  const [mfaActive, setMfaActive] = useState(Boolean(user.mfa_enabled));
+  const [execBatchId, setExecBatchId] = useState<string | null>(null);
+  const [execOtp, setExecOtp] = useState("");
+  const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const [memberForm, setMemberForm] = useState({
     full_name: "",
     email: "",
@@ -641,11 +647,29 @@ export function ApprovalsAndGovernanceView({
     onSyncTrigger();
   }
 
-  async function executeBatch(id: string) {
-    const res: any = await apiFetch(`/api/payments/execute/${id}`, { method: "POST" });
-    setToast(`Payout executed in Sandbox Mode (${res.gateway?.provider_confirmation_ref}). AP & Cash updated.`);
-    load();
-    onSyncTrigger();
+  async function executeBatch(id: string, otpCode?: string) {
+    try {
+      const res: any = await apiFetch(`/api/payments/execute/${id}`, {
+        method: "POST",
+        body: JSON.stringify({ otp_code: otpCode || null }),
+      });
+      setExecBatchId(null);
+      setExecOtp("");
+      setToast(
+        `Payout executed (${res.status} • Ref: ${res.gateway?.provider_confirmation_ref}${
+          res.mfa_verified ? " • 2FA Verified" : ""
+        }).`
+      );
+      load();
+      onSyncTrigger();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Execution failed";
+      if (msg.toLowerCase().includes("mfa") || msg.toLowerCase().includes("otp")) {
+        setExecBatchId(id);
+      } else {
+        setToast(msg);
+      }
+    }
   }
 
   if (mode === "approvals") {
@@ -681,7 +705,18 @@ export function ApprovalsAndGovernanceView({
                   <Button size="sm" variant="emerald" onClick={() => approveBatch(b.id)}>Approve</Button>
                 )}
                 {b.status === "approved_ready" && user.permissions.includes("payments:execute") && (
-                  <Button size="sm" onClick={() => executeBatch(b.id)}>Execute (Sandbox)</Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      if (mfaActive) {
+                        setExecBatchId(b.id);
+                      } else {
+                        executeBatch(b.id);
+                      }
+                    }}
+                  >
+                    Execute Payout {mfaActive ? "(2FA)" : "(Sandbox)"}
+                  </Button>
                 )}
               </div>
             </div>
@@ -703,6 +738,31 @@ export function ApprovalsAndGovernanceView({
             </div>
           ))}
         </Card>
+
+        <Modal open={Boolean(execBatchId)} onClose={() => setExecBatchId(null)} title="2FA Step-Up Required for Payout">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (execBatchId) executeBatch(execBatchId, execOtp);
+            }}
+            className="space-y-4"
+          >
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+              Enter the 6-digit TOTP code from your Authenticator app to authorize releasing this supplier payout.
+            </div>
+            <input
+              required
+              maxLength={6}
+              placeholder="6-digit OTP (e.g. 123456)"
+              value={execOtp}
+              onChange={(e) => setExecOtp(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 p-3 text-center font-mono text-lg tracking-widest"
+            />
+            <Button type="submit" variant="emerald" className="w-full">
+              Verify 2FA & Execute Payout
+            </Button>
+          </form>
+        </Modal>
       </div>
     );
   }
@@ -828,20 +888,115 @@ export function ApprovalsAndGovernanceView({
         </Card>
 
         <Card className="p-5 space-y-3">
-          <div className="flex items-center gap-2 font-bold text-[#0B1736]">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" /> Connected Adapters (Honest Mode Status)
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-bold text-[#0B1736]">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" /> Connected Adapters (Live & Sandbox)
+            </div>
+            {probeMsg && <span className="text-[11px] font-medium text-blue-700">{probeMsg}</span>}
           </div>
           {integrations.map((i) => (
-            <div key={i.id} className="flex items-center justify-between rounded-xl border border-slate-100 p-3 text-xs">
+            <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-3 text-xs">
               <div>
                 <div className="font-bold text-[#0B1736]">{i.provider_name}</div>
-                <div className="uppercase text-[10px] text-slate-400">{i.category}</div>
+                <div className="uppercase text-[10px] text-slate-400">{i.category} • mode: {i.mode}</div>
               </div>
-              <Badge variant="amber">{i.status}</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant={i.status === "live_configured" ? "emerald" : "amber"}>{i.status}</Badge>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    const res: any = await apiFetch(`/api/companies/integrations/${i.id}/sync-test`, { method: "POST" });
+                    setProbeMsg(`${i.provider_name}: ${res.message}`);
+                  }}
+                >
+                  Probe
+                </Button>
+                {user.permissions.includes("company:manage") && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      const nextMode = i.mode === "sandbox" ? "live" : "sandbox";
+                      const res: any = await apiFetch(`/api/companies/integrations/${i.id}/configure`, {
+                        method: "POST",
+                        body: JSON.stringify({ mode: nextMode }),
+                      });
+                      setProbeMsg(`${i.provider_name}: ${res.probe?.message}`);
+                      load();
+                    }}
+                  >
+                    Switch Mode
+                  </Button>
+                )}
+              </div>
             </div>
           ))}
         </Card>
       </div>
+
+      {/* 2FA / TOTP Step-Up Configuration Card */}
+      <Card className="p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-[#0B1736] flex items-center gap-2">
+              <Lock className="h-4 w-4 text-blue-600" /> 2FA / TOTP Step-Up Security for Payouts
+            </h3>
+            <p className="text-xs text-slate-500">
+              Require a 6-digit Authenticator OTP code before executing approved supplier bank payouts.
+            </p>
+          </div>
+          <Badge variant={mfaActive ? "emerald" : "amber"}>{mfaActive ? "2FA Enabled" : "2FA Not Enabled"}</Badge>
+        </div>
+        {!mfaActive && !mfaSetup && (
+          <Button
+            size="sm"
+            onClick={async () => {
+              const res = await apiFetch<{ secret: string; otpauth_uri: string }>("/api/auth/mfa/setup", {
+                method: "POST",
+              });
+              setMfaSetup(res);
+            }}
+          >
+            Setup TOTP Authenticator
+          </Button>
+        )}
+        {mfaSetup && !mfaActive && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
+            <div>
+              <strong>Secret Key (Add to Google Authenticator / Authy):</strong>{" "}
+              <code className="rounded bg-white px-2 py-0.5 font-mono font-bold border border-slate-200">{mfaSetup.secret}</code>
+            </div>
+            <div className="truncate text-[11px] text-slate-500">URI: {mfaSetup.otpauth_uri}</div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiFetch("/api/auth/mfa/enable", {
+                  method: "POST",
+                  body: JSON.stringify({ otp_code: mfaOtp }),
+                });
+                setMfaActive(true);
+                setMfaSetup(null);
+                setMfaOtp("");
+                const tok = getStoredToken();
+                if (tok) setAuthSession(tok, { ...user, mfa_enabled: true });
+                setToast("2FA TOTP enabled! Future payout executions will require your 6-digit OTP.");
+              }}
+              className="flex gap-2 max-w-sm"
+            >
+              <input
+                required
+                maxLength={6}
+                placeholder="Enter 6-digit code"
+                value={mfaOtp}
+                onChange={(e) => setMfaOtp(e.target.value)}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm"
+              />
+              <Button type="submit" size="sm" variant="emerald">Enable 2FA</Button>
+            </form>
+          </div>
+        )}
+      </Card>
 
       <Card className="p-5 space-y-2.5">
         <h3 className="font-bold text-[#0B1736]">Immutable Audit Log</h3>

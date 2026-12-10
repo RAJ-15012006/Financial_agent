@@ -5,10 +5,17 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, get_auth_context
 from app.core.database import get_db
 from app.core.rbac import ROLE_DEFINITIONS, RoleCode
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    generate_totp_secret,
+    get_totp_uri,
+    hash_password,
+    verify_password,
+    verify_totp_code,
+)
 from app.models.identity import Company, Role, RolePermission, User
 from app.models.parties import BankAccount, IntegrationConnection
-from app.schemas.common import LoginRequest, RegisterCompanyRequest
+from app.schemas.common import LoginRequest, MfaVerifyRequest, RegisterCompanyRequest
 from app.services.ledger import record_audit
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -121,6 +128,7 @@ def register_company(payload: RegisterCompanyRequest, db: Session = Depends(get_
             "company_id": company.id,
             "company_name": company.name,
             "currency": company.currency,
+            "mfa_enabled": user.mfa_enabled,
             "permissions": ROLE_DEFINITIONS[RoleCode.OWNER]["permissions"],
         },
     }
@@ -163,6 +171,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             "company_id": company.id,
             "company_name": company.name,
             "currency": company.currency,
+            "mfa_enabled": user.mfa_enabled,
             "permissions": perms,
         },
     }
@@ -195,5 +204,73 @@ def get_me(ctx: AuthContext = Depends(get_auth_context)):
         "currency": ctx.company.currency,
         "country": ctx.company.country,
         "tax_regime": ctx.company.tax_regime,
+        "mfa_enabled": ctx.user.mfa_enabled,
         "permissions": sorted(ctx.permissions),
     }
+
+
+@router.post("/mfa/setup")
+def setup_mfa(ctx: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)):
+    secret = generate_totp_secret()
+    ctx.user.totp_secret = secret
+    record_audit(
+        db,
+        company_id=ctx.company.id,
+        user_id=ctx.user.id,
+        action="mfa.setup_initiated",
+        entity_type="user",
+        entity_id=ctx.user.id,
+    )
+    db.commit()
+    return {
+        "secret": secret,
+        "otpauth_uri": get_totp_uri(secret, ctx.user.email),
+        "mfa_enabled": ctx.user.mfa_enabled,
+    }
+
+
+@router.post("/mfa/enable")
+def enable_mfa(
+    payload: MfaVerifyRequest,
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    if not ctx.user.totp_secret:
+        raise HTTPException(status_code=400, detail="Run /api/auth/mfa/setup first")
+    if not verify_totp_code(ctx.user.totp_secret, payload.otp_code):
+        raise HTTPException(status_code=400, detail="Invalid 6-digit TOTP code")
+    ctx.user.mfa_enabled = True
+    record_audit(
+        db,
+        company_id=ctx.company.id,
+        user_id=ctx.user.id,
+        action="mfa.enabled",
+        entity_type="user",
+        entity_id=ctx.user.id,
+    )
+    db.commit()
+    return {"mfa_enabled": True}
+
+
+@router.post("/mfa/disable")
+def disable_mfa(
+    payload: MfaVerifyRequest,
+    ctx: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    if not ctx.user.mfa_enabled or not ctx.user.totp_secret:
+        raise HTTPException(status_code=400, detail="MFA is not currently enabled")
+    if not verify_totp_code(ctx.user.totp_secret, payload.otp_code):
+        raise HTTPException(status_code=400, detail="Invalid 6-digit TOTP code")
+    ctx.user.mfa_enabled = False
+    ctx.user.totp_secret = None
+    record_audit(
+        db,
+        company_id=ctx.company.id,
+        user_id=ctx.user.id,
+        action="mfa.disabled",
+        entity_type="user",
+        entity_id=ctx.user.id,
+    )
+    db.commit()
+    return {"mfa_enabled": False}

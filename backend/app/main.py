@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 from app.api import ai, auth, banking, companies, finance, invoices, parties, payments, recovery
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
@@ -9,9 +10,19 @@ from app.seed import seed_demo_data
 settings = get_settings()
 
 
+def _ensure_incremental_columns() -> None:
+    inspector = inspect(engine)
+    if "users" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("users")}
+        if "totp_secret" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN totp_secret VARCHAR(64)"))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _ensure_incremental_columns()
     db = SessionLocal()
     try:
         seed_demo_data(db)
