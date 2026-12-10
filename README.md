@@ -66,7 +66,32 @@ Overdue Invoice (INV-1005: ₹5,00,000)
 
 ---
 
-## 4. Tech Stack & Safety Controls
+## 4. How Anyone Can Use AI FinanceOS (Step-by-Step User Guide)
+
+AI FinanceOS is designed to be intuitive for both MSME business owners and finance teams:
+
+1. **Sign In or Register Your Company**:
+   - Use any **1-Click Seeded Demo Account** on the login page (start with **Raj — Super Admin**), or switch to **Register New Company** to create an isolated workspace in India (`INR` / GST), UAE (`AED` / VAT), or Europe (`EUR` / VAT).
+2. **Track & Recover Overdue Payments (`Money Recovery Hub`)**:
+   - Open **Money Recovery Hub** to see overdue receivables (including `INV-1005` for `₹5,00,000.00`, 45 days overdue) with deterministic late-fee calculations.
+   - Click **Email** or **WhatsApp** to draft a polite reminder, then click **Approve & Send** in the **AI Reminders** tab.
+   - Click **Plan** to record a customer's partial installment schedule for Owner approval, or **Dispute** to immediately pause automated reminders on a contested bill.
+   - Configure custom follow-up rules in the **Schedules** tab.
+3. **Upload & Validate Invoices (`Invoices (AR & AP)`)**:
+   - Upload PDF, CSV, Excel (`.xlsx`), JSON, or photo bills. Extracted documents are held safely as **`Draft — Needs Validation`** until a human clicks **Validate & Post** (preventing unverified AI extractions from corrupting balances).
+4. **Reconcile Bank Deposits & Watch Both Modules Sync (`Bank Reconciliation`)**:
+   - Upload a bank CSV (`Import Bank CSV`) or review AI-suggested matches (e.g., `₹5,00,000.00` NEFT deposit matched at `95%` confidence to `INV-1005`).
+   - Click **Confirm Match** — verified cash rises immediately, `INV-1005` marks `paid`, AI Recovery closes the case as `recovered`, and the **Cross-Module Event Sync Stream** logs `payment.reconciled` & `invoice.fully_paid`.
+5. **Manage Suppliers, Expenses, Cash Flow, Tax & Payroll**:
+   - Stage supplier payouts in **Suppliers & AP** → approve & execute with optional **2FA TOTP** in **Payments & Approvals**.
+   - Check 7/30/60/90-day projections in **Cash Flow Forecast**, unusual spend alerts in **Expenses**, GST/VAT summaries in **Tax & Compliance**, and export CSV or printable PDF statements in **Financial Reports**.
+6. **Ask the Unified AI Assistant & Verify All 18 Agents**:
+   - Ask plain-English questions in **AI Assistant** (e.g., *"Show all overdue invoices"*, *"Will we have enough cash for salaries next month?"*).
+   - Open **AI Agents (18) → Run Live Agent Diagnostics** to inspect real-time telemetry and RBAC isolation across all 18 agent components.
+
+---
+
+## 5. Tech Stack & Safety Controls
 - **Backend**: Python 3.11, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2, PostgreSQL / SQLite, Redis / Celery-ready tasks, Pytest.
 - **Frontend**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons.
 - **Financial Safety**: `Decimal`-only monetary arithmetic, append-only `ledger_entries`, maker-checker authorization for payouts and external reminders, RFC 6238 TOTP 2FA step-up verification for payout execution, strict tenant isolation (`company_id`), 8-role RBAC, and honest Sandbox Mode labels when external provider keys are unset.
@@ -75,7 +100,7 @@ Overdue Invoice (INV-1005: ₹5,00,000)
 
 ---
 
-## 5. Quick Start (Local Development)
+## 6. Quick Start (Local Development)
 
 ### Backend (FastAPI)
 ```bash
@@ -96,6 +121,21 @@ Open: `http://localhost:3000`
 ```bash
 cd backend
 python3 -m pytest -v
+```
+
+### Optional Live Provider Keys (`backend/.env`)
+By default, AI FinanceOS runs with zero external keys in clearly labeled **Sandbox Mode**. To enable live providers, create `backend/.env`:
+```env
+OPENAI_API_KEY=sk-...                # Enables LLM phrasing + Vision OCR for photo bills
+EMAIL_PROVIDER_MODE=live
+SENDGRID_API_KEY=SG....
+WHATSAPP_PROVIDER_MODE=live
+WHATSAPP_ACCESS_TOKEN=EAAG...
+WHATSAPP_PHONE_NUMBER_ID=1234567890
+PAYMENT_GATEWAY_MODE=live
+RAZORPAYX_KEY_ID=rzp_live_...
+RAZORPAYX_KEY_SECRET=...
+RAZORPAYX_ACCOUNT_NUMBER=...
 ```
 
 ### Seeded Demo Accounts (Password: `DemoUser@2026`)

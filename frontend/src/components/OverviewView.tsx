@@ -122,6 +122,31 @@ export function OverviewView({
         </Card>
       )}
 
+      {/* Guided Onboarding for Freshly Registered Workspaces */}
+      {fin && Number(fin.total_invoiced_ar) === 0 && Number(fin.accounts_payable) === 0 && (
+        <Card className="border-emerald-200 bg-emerald-50/50 p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-[#0B1736]">Quick 3-Step Workspace Setup</h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Your isolated company workspace is ready! Start by adding customers, uploading your first invoice, or importing a bank CSV.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="emerald" onClick={() => onNavigate("customers")}>
+                1. Add Customers
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("invoices")}>
+                2. Upload / Create Invoice
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("banking")}>
+                3. Import Bank CSV
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Flagship Cross-Module Sync Banner */}
       {(fin || rec) && (
         <Card className="overflow-hidden border-blue-200/80 bg-gradient-to-r from-[#0B1736] via-[#132959] to-[#0E4B45] p-5 text-white">
