@@ -1,0 +1,58 @@
+from app.models.identity import AuditLog, Company, Notification, Permission, Role, RolePermission, User
+from app.models.parties import BankAccount, Customer, Employee, IntegrationConnection, Supplier
+from app.models.invoices import Invoice, InvoiceDocument, InvoiceItem, PaymentTerm
+from app.models.recovery import Dispute, PaymentCommitment, RecoveryCase, ReminderLog, ReminderSchedule
+from app.models.finance import (
+    ApprovalRequest,
+    BankTransaction,
+    CashflowForecast,
+    Expense,
+    ExpenseCategory,
+    FinancialReport,
+    LedgerEntry,
+    Payment,
+    PayrollRecord,
+    Reconciliation,
+    SupplierPaymentBatch,
+    TaxRecord,
+)
+from app.models.ai import Conversation, DomainEvent, Message
+
+__all__ = [
+    "Company",
+    "Role",
+    "Permission",
+    "RolePermission",
+    "User",
+    "AuditLog",
+    "Notification",
+    "Customer",
+    "Supplier",
+    "Employee",
+    "BankAccount",
+    "IntegrationConnection",
+    "PaymentTerm",
+    "Invoice",
+    "InvoiceItem",
+    "InvoiceDocument",
+    "RecoveryCase",
+    "ReminderSchedule",
+    "ReminderLog",
+    "PaymentCommitment",
+    "Dispute",
+    "Payment",
+    "BankTransaction",
+    "Reconciliation",
+    "LedgerEntry",
+    "ExpenseCategory",
+    "Expense",
+    "TaxRecord",
+    "PayrollRecord",
+    "SupplierPaymentBatch",
+    "ApprovalRequest",
+    "CashflowForecast",
+    "FinancialReport",
+    "Conversation",
+    "Message",
+    "DomainEvent",
+]
