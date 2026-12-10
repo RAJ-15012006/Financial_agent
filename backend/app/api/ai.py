@@ -153,6 +153,15 @@ def list_approvals(
     ctx: AuthContext = Depends(require_permission(PermissionCode.COMPANY_VIEW.value)),
     db: Session = Depends(get_db),
 ):
+    allowed_approval_perms = {
+        PermissionCode.FINANCE_DASHBOARD_VIEW.value,
+        PermissionCode.RECOVERY_VIEW.value,
+        PermissionCode.PAYMENTS_PREPARE.value,
+        PermissionCode.PAYMENTS_APPROVE.value,
+        PermissionCode.PAYMENTS_EXECUTE.value,
+    }
+    if not (ctx.permissions & allowed_approval_perms):
+        raise HTTPException(status_code=403, detail="Insufficient permissions to view financial approvals")
     rows = db.scalars(
         select(ApprovalRequest).where(ApprovalRequest.company_id == ctx.company.id).order_by(ApprovalRequest.created_at.desc())
     ).all()

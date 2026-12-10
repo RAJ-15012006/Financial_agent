@@ -38,7 +38,7 @@ import {
 import { CustomersView, InvoicesView, SuppliersView } from "@/components/InvoicesAndPartiesViews";
 import { OverviewData, OverviewView } from "@/components/OverviewView";
 import { RecoveryView } from "@/components/RecoveryView";
-import { Badge, Button, Card } from "@/components/ui/Primitives";
+import { Badge, Button, Card, Modal } from "@/components/ui/Primitives";
 import {
   apiFetch,
   AuthUser,
@@ -88,6 +88,7 @@ export default function HomePage() {
   });
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -140,6 +141,22 @@ export default function HomePage() {
       return (
         user.permissions.includes("sales_invoices:view") ||
         user.permissions.includes("purchase_invoices:view")
+      );
+    }
+    if (item.id === "approvals") {
+      return (
+        user.permissions.includes("payments:prepare") ||
+        user.permissions.includes("payments:approve") ||
+        user.permissions.includes("payments:execute") ||
+        user.permissions.includes("recovery:approve_send") ||
+        user.permissions.includes("finance_dashboard:view")
+      );
+    }
+    if (item.id === "governance") {
+      return (
+        user.permissions.includes("users:manage") ||
+        user.permissions.includes("audit:view") ||
+        user.permissions.includes("company:manage")
       );
     }
     return !item.perm || user.permissions.includes(item.perm);
@@ -198,13 +215,20 @@ export default function HomePage() {
         </nav>
 
         <div className="border-t border-slate-100 p-4 space-y-2.5 bg-slate-50/60">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-left transition-all hover:border-blue-300"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0B1736] to-emerald-600 text-xs font-extrabold text-white">
+              {user.full_name.slice(0, 1).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-bold text-[#0B1736]">{user.full_name}</div>
-              <div className="truncate text-[11px] text-slate-500">{user.role_name}</div>
+              <div className="truncate text-[10px] text-slate-500">{user.role_name}</div>
             </div>
             <Badge variant="emerald">{user.currency}</Badge>
-          </div>
+          </button>
           <Button variant="secondary" size="sm" className="w-full" onClick={handleLogout}>
             <LogOut className="h-3.5 w-3.5" /> Switch Account / Sign Out
           </Button>
@@ -266,9 +290,18 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-3 relative">
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" /> {user.role_name}
-            </span>
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="hidden md:inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1736] hover:bg-slate-50"
+            >
+              <span className="flex h-5 w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#0B1736] to-emerald-600 text-[10px] font-bold text-white">
+                {user.full_name.slice(0, 1).toUpperCase()}
+              </span>
+              <span>{user.full_name}</span>
+              <span className="text-slate-400">•</span>
+              <span className="text-emerald-700">{user.role_code === "owner" ? "Super Admin" : user.role_name}</span>
+            </button>
 
             <button
               onClick={() => setNotifOpen(!notifOpen)}
@@ -344,6 +377,88 @@ export default function HomePage() {
             <ApprovalsAndGovernanceView mode="governance" user={user} onSyncTrigger={refreshOverview} />
           )}
         </main>
+
+        {/* Global App Footer */}
+        <footer className="border-t border-[#E4EAF3] bg-white/70 px-4 py-4 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-[#0B1736]">AI FinanceOS</span>
+              <span>•</span>
+              <span>
+                Made by <strong className="text-[#0B1736]">Raj</strong> (Super Admin &amp; Creator)
+              </span>
+            </div>
+            <a
+              href="https://github.com/RAJ-15012006/Financial_agent"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            >
+              GitHub: github.com/RAJ-15012006/Financial_agent ↗
+            </a>
+          </div>
+        </footer>
+
+        {/* Super Admin / User Profile Modal */}
+        <Modal open={profileOpen} onClose={() => setProfileOpen(false)} title="Profile & Authentication">
+          <div className="space-y-4">
+            <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-gradient-to-r from-[#0B1736] to-[#17366E] p-5 text-white">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-xl font-extrabold text-white shadow">
+                {user.full_name.slice(0, 1).toUpperCase()}
+              </div>
+              <div>
+                <div className="text-lg font-extrabold">{user.full_name}</div>
+                <div className="text-xs text-slate-200">{user.email}</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <Badge variant="emerald">{user.role_name}</Badge>
+                  <Badge variant="amber">{user.mfa_enabled ? "2FA Active" : "2FA Optional"}</Badge>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                <div className="text-slate-500">Workspace</div>
+                <div className="mt-0.5 font-bold text-[#0B1736]">{user.company_name}</div>
+              </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                <div className="text-slate-500">RBAC Permissions</div>
+                <div className="mt-0.5 font-bold text-[#0B1736]">{user.permissions.length} Granted</div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3.5 text-xs text-slate-700">
+              <div className="font-bold text-[#0B1736]">Made by Raj</div>
+              <p className="mt-0.5">
+                AI FinanceOS — Unified MSME Money Recovery &amp; Financial Operations Platform (1 Orchestrator + 17 Specialized Agents).
+              </p>
+              <a
+                href="https://github.com/RAJ-15012006/Financial_agent"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block font-semibold text-blue-700 hover:underline"
+              >
+                github.com/RAJ-15012006/Financial_agent ↗
+              </a>
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                onClick={() => {
+                  setProfileOpen(false);
+                  setActiveTab("governance");
+                }}
+              >
+                Manage 2FA &amp; Team
+              </Button>
+              <Button variant="primary" className="flex-1" onClick={handleLogout}>
+                Sign Out
+              </Button>
+            </div>
+          </div>
+        </Modal>
       </div>
     </div>
   );

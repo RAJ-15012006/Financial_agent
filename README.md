@@ -1,5 +1,7 @@
 # AI FinanceOS — AI-Powered MSME Money Recovery & Financial Operations Platform
 
+> **Made by Raj** • Repository: [`github.com/RAJ-15012006/Financial_agent`](https://github.com/RAJ-15012006/Financial_agent)
+
 ## 1. What Is This Project About? (Brief Overview)
 **AI FinanceOS** is a unified, multi-tenant financial automation platform built for MSMEs, manufacturers, wholesalers, distributors, and service businesses. Instead of keeping collections and accounting in disconnected tools, it unifies **AI Money Recovery** and **AI Financial Operations** on top of a single verified financial ledger, double-entry transaction audit trail, and event-driven orchestrator.
 
@@ -97,7 +99,7 @@ python3 -m pytest -v
 ```
 
 ### Seeded Demo Accounts (Password: `DemoUser@2026`)
-- `owner@bharatprecision.in` — Company Owner / Super Admin (India INR, GST)
+- `owner@bharatprecision.in` — **Raj** (Company Owner / Super Admin — India INR, GST)
 - `finance@bharatprecision.in` — Finance Manager
 - `ar@bharatprecision.in` — Accounts Receivable Executive
 - `ap@bharatprecision.in` — Accounts Payable Executive

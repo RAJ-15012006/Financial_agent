@@ -50,7 +50,7 @@ def seed_demo_data(db: Session) -> None:
     roles1 = provision_company_roles(db, c1.id)
     demo_pw = hash_password("DemoUser@2026")
 
-    owner = User(company_id=c1.id, role_id=roles1[RoleCode.OWNER.value].id, full_name="Rajesh Sharma (Owner)", email="owner@bharatprecision.in", password_hash=demo_pw)
+    owner = User(company_id=c1.id, role_id=roles1[RoleCode.OWNER.value].id, full_name="Raj", email="owner@bharatprecision.in", password_hash=demo_pw)
     fin_mgr = User(company_id=c1.id, role_id=roles1[RoleCode.FINANCE_MANAGER.value].id, full_name="Priya Nair (Finance Mgr)", email="finance@bharatprecision.in", password_hash=demo_pw)
     ar_exec = User(company_id=c1.id, role_id=roles1[RoleCode.AR_EXECUTIVE.value].id, full_name="Vikram Patel (AR Exec)", email="ar@bharatprecision.in", password_hash=demo_pw)
     ap_exec = User(company_id=c1.id, role_id=roles1[RoleCode.AP_EXECUTIVE.value].id, full_name="Meera Joshi (AP Exec)", email="ap@bharatprecision.in", password_hash=demo_pw)

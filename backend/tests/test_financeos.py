@@ -57,6 +57,7 @@ def test_rbac_hr_isolation_and_ar_ap_transfer_guard(client: TestClient):
     assert client.get("/api/finance/dashboard", headers=hr_headers).status_code == 403
     assert client.get("/api/banking/accounts", headers=hr_headers).status_code == 403
     assert client.get("/api/recovery/dashboard", headers=hr_headers).status_code == 403
+    assert client.get("/api/ai/approvals", headers=hr_headers).status_code == 403
 
     ar_headers = _login(client, "ar@bharatprecision.in")
     assert client.get("/api/recovery/overdue", headers=ar_headers).status_code == 200

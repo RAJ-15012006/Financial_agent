@@ -83,7 +83,12 @@ export function OverviewView({
       <SectionHeader
         title={`Welcome back, ${user.full_name.split(" ")[0]}`}
         subtitle={`${user.company_name} • Real-time verified financial state across AI Recovery & AI Finance`}
-        badge={<Badge variant="emerald">Shared Ledger Synced</Badge>}
+        badge={
+          <>
+            <Badge variant="emerald">Shared Ledger Synced</Badge>
+            {user.role_code === "owner" && <Badge variant="sapphire">Super Admin • Made by Raj</Badge>}
+          </>
+        }
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={onRefresh}>

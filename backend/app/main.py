@@ -17,6 +17,10 @@ def _ensure_incremental_columns() -> None:
         if "totp_secret" not in cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN totp_secret VARCHAR(64)"))
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE users SET full_name = 'Raj' WHERE email = 'owner@bharatprecision.in' AND full_name = 'Rajesh Sharma (Owner)'")
+            )
 
 
 @asynccontextmanager

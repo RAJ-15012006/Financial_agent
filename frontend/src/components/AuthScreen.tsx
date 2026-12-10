@@ -15,9 +15,9 @@ import { Button, Card, Badge } from "./ui/Primitives";
 
 const DEMO_ACCOUNTS = [
   {
-    label: "Company Owner",
+    label: "Raj — Super Admin",
     email: "owner@bharatprecision.in",
-    tag: "Full Access + Final Payouts",
+    tag: "Super Admin • Full Access & Payouts",
     color: "emerald",
   },
   {
@@ -123,7 +123,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUs
               <Sparkles className="h-3.5 w-3.5" />
             </div>
             <span className="text-xs font-bold tracking-wide text-[#0B1736]">
-              AI FinanceOS • Unified MSME Platform
+              AI FinanceOS • Made by Raj
             </span>
           </div>
 
@@ -355,6 +355,22 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: AuthUs
           </Card>
         </div>
       </div>
+
+      {/* Footer Attribution */}
+      <footer className="mx-auto mt-10 flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5 text-xs text-slate-500">
+        <div>
+          <strong className="text-[#0B1736]">AI FinanceOS</strong> • Made by{" "}
+          <strong className="text-[#0B1736]">Raj</strong> (Super Admin &amp; Creator)
+        </div>
+        <a
+          href="https://github.com/RAJ-15012006/Financial_agent"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+        >
+          GitHub: RAJ-15012006/Financial_agent →
+        </a>
+      </footer>
     </div>
   );
 }
